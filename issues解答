@@ -13,3 +13,110 @@
 服务启动时检查一下，配置的出网代理确实在拦内网。
 另外，浏览器隧道失败时，原来会用本机 DNS 去猜是不是被拒。这一处已经在 fix(web): 先直取、不行再换浏览器;网页一律再用浏览器打开,浏览器交回文件(决定 #30,issue #73–#75) #80 改掉了。
 你那边的环境情况会影响这两件怎么做，比如启动检查要不要也按域名试一次，所以想先问清楚。谢谢！
+
+
+
+
+简要回答
+
+本次 PR 是为了解决 `web_fetch` 无法通过 Smokescreen 和 Mihomo （代理服务）出口代理访问境外网站的问题，与微信公众号功能无关。web 的本地 DNS `precheck` 会因境内 DNS 污染误拦截请求，而 Smokescreen 已经负责域名解析和目标 IP 安全检查，因此移除代理模式下重复的 `precheck`，统一由 Smokescreen 完成检查。
+
+## 当时遇到了什么问题
+
+问题发生在生产环境。线上通过 `web_fetch` 实测以下境外网站均无法正常访问：
+
+```text
+https://www.google.com
+https://www.youtube.com
+https://www.wikipedia.org
+https://www.x.com
+```
+
+本次需求是让 `web_fetch` 能够安全访问境外网站，不是为了接入微信公众号。
+
+`wechat_source.py` 是 gateway 直接调用运营方服务，不经过 `EgressClient`，因此与本次 PR 无关。只有通过普通 `web_fetch` 读取网页时，才会经过本次修改涉及的出网链路。
+
+## 线上出网链路是什么
+
+生产环境中的 PlatCap 和 Mihomo 部署在不同服务器上。所有 `web_fetch` 请求统一经过以下链路：
+
+```text
+web_fetch
+  -> Smokescreen
+  -> Mihomo 出口代理
+  -> 目标网站
+```
+
+各组件的职责如下：
+
+- Smokescreen：解析目标域名并检查目标 IP，拒绝内网、回环、云元数据和保留地址。
+- Mihomo：作为 Smokescreen 后面的出口代理，提供访问境外网站所需的网络。
+- Mihomo DNS：通过代理查询上游 DNS/DoH，避免境内 DNS 污染。
+
+Smokescreen 负责判断目标是否允许访问，Mihomo 负责提供访问境外网站的出口。
+
+## 境内 DNS 返回了什么结果
+
+PlatCap 宿主机原来使用境内运营商 DNS 。测试发现，部分境外域名被解析为错误的 IPv4 或 IPv6 地址。
+
+| 域名  | 境内 DNS 返回的 IPv4 地址（A 记录） | 境内 DNS 返回的 IPv6 地址（AAAA 记录） | Mihomo DNS 返回结果 |
+| --- | --- | --- | --- |
+| Google | `157.240.7.20`、`104.244.42.197` | `2001::1` | 正常的 `142.251.*.*` 地址 |
+| YouTube | `69.171.235.22`、`185.45.5.35` | `2001::1` | 正常的 `142.251.*.*` 地址 |
+| Wikipedia | `31.13.88.169` 或正常的 `103.102.166.224` | 部分 DNS 返回 `2001::1` | 正常的 Wikimedia 地址 |
+| X   | 公网 CDN 地址 | 未出现 `2001::1` | 公网 CDN 地址 |
+
+其中：
+
+- Google 的部分 IPv4 地址实际属于 Meta 或 X/Twitter，并不是 Google。
+- YouTube 也被解析到了非 Google 地址。
+- Wikipedia 在不同 DNS 上可能出现 IPv4 正常但 IPv6 错误，或者 IPv4 错误但 IPv6 正常。
+- X 也在线上访问失败，但本次 X 的 DNS 对比没有出现 `2001::1`，因此现有结果不能单独证明它是被同一个 `precheck` 规则拦截。
+
+本次主要出现的是错误公网 IPv4 地址和特殊 IPv6 地址 `2001::1`，不是常见的 `10.x`、`127.0.0.1`、`0.0.0.0` 或 `198.18.x.x`。
+
+PlatCap 会检查 IPv6 地址 `2001::1` 中内嵌的 IPv4 地址，并得到保留地址 `255.255.255.254`，因此会将其判定为不允许访问并返回 `blocked_address`。
+
+## Smokescreen 使用什么 DNS
+
+Smokescreen 最初也使用境内 DNS，因此同样会受到错误解析结果影响。
+
+后来在服务器上搭建了独立 DNS 服务，监听 `1053` 端口。该 DNS 通过 Mihomo 代理访问上游 DNS/DoH，可以正确解析 Google、YouTube、Wikipedia 等境外域名。
+
+Smokescreen 改用该 DNS 后，已经可以通过 Mihomo 出口代理正常访问境外网站。
+
+## 为什么需要修改 web 的 precheck
+
+web 在请求到达 Smokescreen 前，还会使用本机系统 DNS 解析并检查一次目标域名：
+
+```text
+web precheck -> 境内系统 DNS
+Smokescreen  -> Mihomo DNS
+```
+
+两次检查使用不同的 DNS，可能得到完全不同的解析结果。
+
+例如，web 使用境内 DNS 将 Google 的 IPv6 地址解析为 `2001::1`，会直接返回 `blocked_address`，请求无法到达 Smokescreen。
+
+当时有两个处理方案：
+
+1. 修改 web 的 DNS 解析实现，使其支持自定义 DNS 端口。
+2. 移除代理模式下重复的 `precheck`，由 Smokescreen 统一检查。
+
+web 的预检使用系统 DNS 解析接口，当前使用标准 `53` 端口，无法直接使用监听 `1053` 的自建 DNS。自建 DNS 所在机器因权限问题（需root权限），无法监听 `53` 端口。
+
+同时，即使为 web 增加自定义 DNS 端口，web 和 Smokescreen 仍会重复解析和检查域名，并可能出现解析结果不一致的问题。
+
+由于生产环境所有 `web_fetch` 都强制经过 Smokescreen，而 Smokescreen 已在实际建立连接的位置完成域名解析和目标 IP 检查，因此最终选择移除代理模式下重复的 `precheck`。
+
+## 安全策略是否发生变化
+
+本次修改没有取消 SSRF 防护，也没有放宽 Smokescreen 的安全策略：
+
+- 内网、回环、云元数据和保留地址仍然拒绝。
+- IPv6 内网及特殊地址仍然拒绝。
+- 目标端口仍限制为 `80/443`。
+- 代理模式仍然强制经过 Smokescreen。
+- 非代理直连模式仍由连接层检查目标 IP。
+
+部署中只调整了 Smokescreen 使用的 DNS，以及在 Smokescreen 后接入用于访问境外网站的 Mihomo 出口代理。
