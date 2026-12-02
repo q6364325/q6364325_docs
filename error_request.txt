@@ -1,0 +1,42 @@
+明天抽样看下这些网站为什么返回不了内容，特别是SEC的应该是能返回的。
+
+URL	AI复核原因	request_id
+http://www.integrity-funds.com/products/zhishu/019572/index.html
+返回 HTTP 500，未取得整页正文；需排查目标接口及服务端请求日志。	req_dRso62xUdbwDRTcf
+https://www.mznsh.com.cn/meizhou/guanyuwohang/touzizheguanxi/202505/120762.html
+返回 upstream_error：无法连接或读取目标站，未提供具体失败环节；需查连接、读取日志。	req_EiYTOpBkNXmB6ztF
+http://www.csrc.gov.cn/qingdao/c101719/c7672295/content.shtml
+返回 upstream_blocked：`no_content_elements on small page (3174 bytes, 2277 chars visible)`。未交付正文，需检查小页结构误判及回退流程，不能确认是真实反爬。	req_OiZti1zr83CnxNKM
+https://inlinch.com/pdf-new/Annual-Report-for-the-year-2022-2023.pdf
+返回 HTTP 404，未取得 PDF；需确认链接是否迁移或失效。	req_uxyRDL3kaPmSaien
+https://www.commerce.gov/news/speeches/2023/02/remarks-us-secretary-commerce-gina-raimondo-chips-act-and-long-term-vision
+返回 upstream_blocked：Cloudflare JS challenge，访问验证未通过，未取得文章正文。	req_IRPXBgsGULBygvbg
+http://www.fxfdcw.com/
+返回 HTTP 500，未取得整页正文；需排查目标接口及服务端请求日志。	req__08871B4gIWjoE8z
+http://www.ytlands.cn:7700/resource/viewCrgg?id=01a1d2c0852019013f5a9e772af61034
+返回 blocked_address，未获取网页；URL 使用 7700 端口，需核对地址、协议和端口访问策略。	req_RxGqbJmbePtRMhKJ
+http://www.szse.cn/api/report/ShowReport/data?SHOWTYPE=JSON&CATALOGID=option_hybg&txtKsrq=
+返回 HTTP 500，未取得接口内容；需排查目标接口及服务端请求日志。	req_w9seotHmCoKOVUF6
+https://www.am.miraeasset.com.hk/fund-finder/#1
+返回 upstream_error：无法连接或读取目标站，未取得正文；需查连接、读取日志。	req_T-Oex2HI8KZ784PI
+https://fund.szse.cn/api/report/ShowReport?SHOWTYPE=xlsx&CATALOGID=1000_lf&TABKEY=tab1&random=0.4167906959664214
+返回 upstream_error：无法连接或读取目标站，未取得文件；需查连接、读取日志。	req_z1ZtW9pyOz5ndoHd
+https://minkabu.jp/news/4673077
+返回 upstream_blocked：HTTP 403，HTML 仅 117 字节，未取得正文；需排查访问受阻原因。	req_9mGohbJkYQQxnLGa
+http://www.csrc.gov.cn/shenzhen/c104320/c7672423/content.shtml
+返回 upstream_blocked：`no_content_elements on small page (3175 bytes, 2278 chars visible)`。未交付正文，需检查小页结构误判及回退流程，不能确认是真实反爬。	req_FAWNU2Fxxcn6RfT-
+https://www.sastind.gov.cn/gdnps/pc/content.jsp?id=11340&mtype=1
+返回 upstream_error：无法连接或读取目标站，未取得正文；需查连接、读取日志。	req_hfDiLOlcevYvdVYQ
+http://www.boyuanfunds.com/products/zhaiquan/029555/index.html
+返回 HTTP 500，未取得整页正文；需排查目标接口及服务端请求日志。	req_Of9lHBhHdkmrFsmm
+http://www.szse.cn/api/report/ShowReport/data?SHOWTYPE=JSON&CATALOGID=1798&TABKEY=tab1&txtKsrq=2026-11-23&txtZzrq=2026-11-23&txtKsrq-txtZzrq=2026-11-23&random=0.01916581596542377
+返回 HTTP 500，未取得接口内容；需排查目标接口及服务端请求日志。	req_6WY3UR8qPMvEocOI
+https://www.sec.gov//Archives/edgar/data/97098/000119312526389068/d98148d497.htm
+MCP 返回 internal 内部错误，未取得正文，未提供细分堆栈；需按 request_id 查服务端日志。	req_yE4M0iJxcSsAep5y
+https://mopsov.twse.com.tw/mops/web/t120sg01?TYPEK=&bond_id=HB1506&bond_kind=1&bond_subn=%E7%94%B2A&bond_yrn=115-6&come=2&encodeURIComponent=1&firstin=true&issuer_stock_code=G004&monyr_reg=202611&pg=&step=0&tg=
+返回 upstream_error：无法连接或读取目标站，未取得内容；需查连接、读取日志。	req_0qu5swR_IlyS6Pw5
+https://www.sec.gov/Archives/edgar/data/0001912954/000191295426000010/wdfi_ex321.htm
+MCP 返回 internal 内部错误，未取得正文，未提供细分堆栈；需按 request_id 查服务端日志。	req_rNi_58Qos8c5silF
+
+
+
