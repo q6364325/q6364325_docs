@@ -1,0 +1,1065 @@
+### 问题描述
+
+2026-11-27的Platcap MCP web_fetch测试中，部分动态页面返回了静态介绍、页面框架或表头，但没有取得相应的实际业务内容，表现为：
+
+1. 净值、日期、收益率、产品名称和登记号等字段为空或为--。
+2. 基金产品列表、行情或统计模块只有表头、Loading、AWAITING或未渲染模板，未交付实际记录。
+3. 公告详情只返回门户框架、空栏目或留言表单，目标标题和正文未取得。
+
+这些缺口影响调用方获取实际业务数据。各样例的缺失模块、已保留内容和来源边界见下文；字段位于其他分块、源站本来没有数据或附带行情未加载，均单独说明。
+
+全部33条原分类样例保留，其中31条为问题调查样例，2条为排除或来源空值边界。源站是否有有效数据尚未独立核实的条目，不直接计为已确认MCP缺陷。
+
+### 预期行为
+
+web_fetch应能够取得页面中的实际动态业务内容，保留字段值、记录及其日期、单位和对应关系；只取得页面介绍、框架或表头不足以满足这些页面的业务读取需求。
+
+默认auto应能完成必要的动态内容获取，包括需要浏览器才能读取的内容；调用方无需额外指定render=browser才能获得相关业务数据。该预期同时适用于整页与主体输出。
+
+### 复现
+
+按样例URL调用Platcap MCP web_fetch。整页首次只传url；主体首次传url、main_only=true、blocks=[meta,body,tables,images,data,links]、max_chars=100000。两种输出均不传render，使用默认auto。
+
+按page.next_cursor原样续读，保持首次请求的其他参数，直到truncated=false，再核对正文及已请求分块中的业务字段和记录。原测试结果及实际请求见证据包的auto目录。
+
+显式render=browser的补测结果作为辅助定位材料，见后文“补充测试”。
+
+### 样例与具体问题（31条调查样例）
+
+|用例编号|样例（原网页）|具体问题与边界|
+|---|---|---|
+|WF-884180EFA4DFE2A1|[新浪·汇添富上证综合ETF（510980）](http://money.finance.sina.com.cn/fund/go.php/vAkFundInfo_JJGKXX/q/5695076.phtml)|目标公告表和流水号保留；两模式附带行情显示“读取中”，净值为-.----、时间为--/--/--。不扩大为目标公告缺失。|
+|WF-89D8664EA098E602|[新浪·思特威高管李冰晶](https://vip.stock.finance.sina.com.cn/corp/view/vCI_CorpManagerInfo.php?stockid=688213&Pcode=30713715&Name=李冰晶)|个人简介、持股及任职表保留；行情“读取中”，自选表出现% print(data[...]) %模板。主内容与附带行情分开验收。|
+|WF-8E37B898CB0086C2|[中航能源REIT（508096）](https://www.avicfund.cn/front/productDetail_100020_508096.jhtml)|两模式单位净值为--元，历史净值区只有表头；投资范围和限制有保留。|
+|WF-8FEC5C480BD2FB21|[泰康基金（027704）](https://www.tkfunds.com.cn/products/zhishu/027704/summary/index.html)|两模式净值日期、单位/累计净值、成立时间、类型、状态、风险等级及各期收益率为--；季度回顾和策略仍在。|
+|WF-9681D019517E433A|[鑫元安睿定期开放（007761）](http://www.xyamc.com/products/zhaiquan/007761/index.html)|两模式最新净值及收益率为占位，顶部成立日期出现fund.status；概况表另有2019-08-26成立日期，属于模块间表现不一致。|
+|WF-9F8F7A2C45E595DF|[湖北省财政厅征集详情](https://czt.hubei.gov.cn/hdjl/dczj/yjzj.shtml?collectionId=3709&siteId=52&status=1)|两模式目标标题、日期和征集正文为空，只得征集内容/附件下载/征集结果等空栏目及反馈表单。|
+|WF-ADCDEF81E12161F7|[嘉实养老产品详情（product_id=983）](http://www.jsfund.cn/main/pensions/detail.shtml?product_id=983&datano=1&datacode=07Ca01)|两模式有公司及养老业务介绍，但产品全称、登记号、类型、代码、运作形式为空，投资目标等仅有标题。|
+|WF-BCBE0FB9571FB4A5|[易方达基金产品列表](https://www.efunds.com.cn/lm/jjcp/)|两模式有分类说明和筛选条件，但列表为“暂无搜索结果”，未取得实际基金行；须核实加载或筛选状态。|
+|WF-C0004|[荷兰央行DNB银行业数据](https://www.dnb.nl/en/statistics/data-search/#/details/structural-indicators-of-the-dutch-banking-sector-according-to-number-and-balance-sheet-total/dataset/ac384edd-e9d7-4e98-9b2d-761ba9ff18b7/resource/4babde76-7437-484e-9f85-293a9573040f)|默认已有Q2 2026银行数量和资产数值，如45、77、3,067,602；主体停在Loading...，data仅列五条GET 200地址。两次加载状态不同，未证明为主体抽取删除。|
+|WF-F66A6135AC5FEB62|[内蒙古交通运输厅征求意见详情](https://jtyst.nmg.gov.cn/hdjl/yjzj/yjzj_nr/index.html?siteid=90&id=3441&status=1)|两模式标题、发布时间、截止时间、发布部门及正文为——，主要得到门户框架与留言表单。|
+|WF-F987B99F7CD455E3|[上期场外·日统计](https://otc.shfe.com.cn/statements/daystatements/)|两模式日期出现{{report_date1.substring(...)}}，仓单、基差及互换统计只有表头或“暂无数据”；同意声明完整不代表统计数据取得。|
+|WF-00E0BABA7774014D|[瑞达优选配置混合C（027750）](https://www.ruidaamc.com/products/hunhe/027750/index.html)|两模式顶部七列净值/日期/涨跌/费率等均为--；概况表另有成立日期和风险等级，不能表述为这些字段全页缺失。|
+|WF-0427C1305253D80E|[广期所·碳酸锂](http://www.gfex.com.cn/gfex/tsl/sspz.shtml)|两模式延时行情仅有合约、最新价、涨跌、成交量、持仓量表头，没有行情行；期货与期权规则保留。|
+|WF-0864D9E1DC461F9C|[汇安A50ETF（512150）](http://www.huianfund.cn/fund/zhishu/512150/index.html)|两模式各期收益率为--，基本信息中名称、代码、类型、成立日期等字段为空；经理履历、费率及分红条款仍在。|
+|WF-0DF5186E73A01A50|[国新国证基金首页](https://www.crsfund.com.cn/index/index.shtml)|两模式新闻与品牌介绍存在，产品卡片及净值日期、万份收益、七日年化等多项仍为--。|
+|WF-136EAFFB847FD2E9|[中宏保险detail接口](https://www.manulife-sinochem.com/h5/api/plan/detail)|默认三页取得uvlUnitPriceInfoList；主体JSON为“查询缓存成功”但resData={}。须核验源接口缓存，不认定为HTML动态加载或主体抽取缺陷。|
+|WF-4E02CC7089A2C5AB|[贝莱德稳利63个月（029208）](https://www.blackrock.com.cn/products/zhaiquan/029208/index.html)|两模式单位/累计净值为--，成立日期、类型、管理人、托管人等为占位；费用和风险说明保留。|
+|WF-62C31D104F52F030|[兴合安元债券C（026893）](http://www.xhfund.com/products/zhaiquan/026893/index.html)|两模式顶部净值日期、单位/累计净值、日涨跌、成立日期、风险等级均为--；概况表另有成立日期和R2等级。|
+|WF-6656F21A756072E7|[睿远稳益增强30天债券C（018757）](https://www.foresightfund.com/funds/zhaiquan/018757/index.html)|两模式最新/累计净值、增长率、成立日期、状态为占位；策略在。R1—R5说明同时存在，不能据其确定该产品等级。|
+|WF-70C980581280C350|[国融聚达63个月（029213）](http://www.gowinamc.com/product/zhaiquan/029213/index.html)|两模式顶部七列均为--，净值走势未交付数值；投资范围、债券比例和经理履历保留。|
+|WF-744DC7B737F18293|[东方阿尔法聚利63个月（029544）](https://www.dfa66.com/dfaets/product/zhaiquan/029544/index.html)|两模式顶部净值、日期、涨跌、费率等七列均为--；经理、费用条件及风险揭示仍在。|
+|WF-7DC4D9FF5A23E244|[华泰保兴工程机械指数C（029450）](https://www.ehuataifund.com/products/zhishu/029450/index.html)|两模式净值日期、单位/累计净值、成立以来收益、成立日期和风险等级为--；投资比例及跟踪偏差规则保留。|
+|WF-84826B7A831ED77F|[百嘉中债1—5年政金债指数C（026550）](http://www.baijiafunds.com.cn/products/zhishu/026550/index.html)|两模式顶部净值表六列均为--；概况表已有经理及风险等级。历史Issue #42涉及同类现象，本次不复用旧日期净值判错。|
+|WF-C25BD68955E74566|[朱雀产业精选混合C（018406）](https://www.rosefinchfund.com/products/hunhe/018406/index.html)|两模式顶部净值、类型、风险、状态、更新日期及收益率为--；下方另有混合型、中风险等说明。|
+|WF-C4AB659D5D60CFE6|[Solactive·TSE ETF清单](https://www.solactive.com/tse-pcf/?language=jp)|ETF名称、代码、发起人及PCF链接保留，但Time、iNav列多为短横线；清单与动态估值分别验收。|
+|WF-C83132062B079EA0|[惠升和利双鑫债券C（027951）](http://www.risingamc.com/products/zhaiquan/027951/index.html)|两模式顶部七列均为--；概况表另有成立日期、经理和R2等级，顶部数据模块未完整。|
+|WF-CC22A871A0EB7E54|[CDC第45周流感监测报告](https://www.cdc.gov/fluview/surveillance/2026-week-45.html?123)|默认含病毒亚分支按月明细表，主体未交付该表，主要报告文字仍在；两次Chromium抓取相隔约23秒，未排除动态加载状态差异。|
+|WF-D34874059789C258|[苏新中证800指数增强C（027779）](https://www.susingfund.com/products/zhishu/027779/index.html)|两模式顶部净值日期、单位/累计净值、日涨跌、成立日期及风险等级均为--；范围、比例与经理等静态内容仍在。|
+|WF-DA2AB4CA9DC5CDE9|[SPDR黄金ETF（港交所2840）](https://www.spdrgoldshares.com/cn/hong-kong/2840/)|两模式成交价、高低价、收盘价、汇率、溢折价、参考净值等大量为AWAITING；代码、托管及投资方式说明保留。|
+|WF-E3E8C61DF49088F1|[中海上证50（399001）](https://www.zhfund.com/products/zhishu/399001/summary/index.html)|两模式简称、类型、净值日期、单位/累计净值、涨跌和风险等级为--；季度回顾、资产组合数据仍在。|
+|WF-EE31452007C2EA0F|[嘉合磐恒债券D（024482）](https://www.haoamc.com/pc/product/detail/024482)|两模式已有2026-11-26单位/累计净值1.0650，同时出现“暂无相关数据”及2017-07-28净值1.1100。须核验旧图表提示或模板残留，不能说实时净值完全未取得。|
+
+### 排除或来源空值边界（2条）
+
+|用例编号|样例（原网页）|具体问题与边界|
+|---|---|---|
+|WF-4019749E36833367|[蜂巢丰嘉债券E（023612）](https://www.hexaamc.com/front/productDetail_100345_023612.jhtml)|已有单位净值1.5538；部分字段占位，仅作边界对照。|
+|WF-52597A0F33FE5C49|[太平聚宝3号](https://www.taipingfund.com.cn/productsZhuanhu/hunhe/142033/index.html)|相关字段为空；来源空值边界。|
+
+### 影响及归因边界
+
+缺失动态业务内容时，下游无法完整回答净值与日期、养老金产品名称与登记号、基金产品清单、期货行情及征求意见内容等问题。调用成功、正文较长或表头存在，不能证明这些业务内容已经取得；模板或旧提示值还可能被误当成有效数据。
+
+当前记录的是输出中的缺口和边界。各样例尚未被证明具有同一源码根因，原始获取、动态加载、接口状态、内容抽取及源站数据状态之间的具体责任边界仍待定位。源API空缓存、正常空数据、来源访问失败或跨次抓取状态差异不统一归为已确认的动态加载缺陷。
+
+### 补充测试：供Owner定位参考
+
+为帮助Owner定位动态内容未取得的问题，对相同33个URL另行做了render=browser补测，整页和主体两种输出均执行并保存完整证据。该测试提供定位线索，不改变本Issue围绕动态业务内容缺失的范围。
+
+补测结果：15例明显取得更多有效内容、3例部分改善、3例仍有缺口、10例访问受阻、2例边界对照。15个明显改善样例的原auto整页和主体结果均为rendered_by=http，补测均为chromium；新增内容包括净值与日期、产品名称与登记号、基金列表、行情和公告正文。
+
+其中：泰康取得2026-11-26净值0.6928；嘉实取得登记号99PF20150211、代码07Ca01、净值1.1730及历史净值表；百嘉取得净值1.0063等概览值；湖北财政厅和内蒙古交通厅取得征集公告正文；广期所取得期货、期权行情记录。
+
+两批采集时间不同，不构成严格的同一时点单因素对照，也不能将15例解释为修复率。补测失败不证明原问题已解决或出现回归；单个字段显示真实值也不代表全页面已经完整。浏览器分支、缓存及采集时机的实际情况尚未由线上追踪日志证实。
+
+<details>
+
+<summary>全部33例的browser辅助测试结果</summary>
+
+
+
+- `WF-4019749E36833367` 蜂巢丰嘉债券E（023612）：browser取得成立以来收益率9.53%并增加历史净值等内容；本条仅作边界对照，不纳入本Issue缺陷认定。
+
+- `WF-52597A0F33FE5C49` 太平聚宝3号：browser仍有最新净值(--)、hunhe._142033.status及暂无数据。来源没有相应业务数据，本条仅作来源空值边界，不认定MCP漏取。
+
+- `WF-884180EFA4DFE2A1` 新浪·汇添富上证综合ETF（510980）：行情读取中/占位已变为实际值；2026-11-26最新及累计净值1.2475。目标公告表仍在。
+
+- `WF-89D8664EA098E602` 新浪·思特威高管李冰晶：股票行情由读取中变为实际报价：整页85.20、主体85.22，对应13:11:58/13:12:04；跨时点行情不以数值相等验收，自选登录区仍有读取中。
+
+- `WF-8E37B898CB0086C2` 中航能源REIT（508096）：成立日2023-03-20、经理、起购金额1000元等已显示，但单位净值仍为--元，不能视为净值问题解决。
+
+- `WF-8FEC5C480BD2FB21` 泰康基金（027704）：原顶部占位已填充：净值日期2026-11-26，单位/累计净值0.6928，类型指数型、状态正常开放。
+
+- `WF-9681D019517E433A` 鑫元安睿定期开放（007761）：浏览器取得域名解析错误文本，未取得产品正文；不以MCP有返回认定动态内容通过。
+
+- `WF-9F8F7A2C45E595DF` 湖北省财政厅征集详情：原空标题与征集内容已加载，包含目标公告、征集正文与起草说明附件；主体首次连接失败，重试取得内容。
+
+- `WF-ADCDEF81E12161F7` 嘉实养老产品详情（product_id=983）：名称嘉实稳固配置固定收益型养老金产品、登记号99PF20150211、代码07Ca01已填充；2026-11-26净值1.1730，主体含10条历史净值记录。
+
+- `WF-BCBE0FB9571FB4A5` 易方达基金产品列表：两模式已有实际基金列表，如110002策略成长净值5.143、110005积极成长净值1.0779，日期2026-11-26；默认还显示共980条。仍混有“暂无搜索结果”提示，不据该词误判整页无数据。
+
+- `WF-C0004` 荷兰央行DNB银行业数据：DNB连接或读取失败，未取得本轮数值表；原auto默认已有数值，不能据本轮失败判断加载修复或退化。
+
+- `WF-F66A6135AC5FEB62` 内蒙古交通运输厅征求意见详情：目标公告标题、正文和附件已加载，发布时间2026-10-14、截止时间2026-10-29；原先均为——。
+
+- `WF-F987B99F7CD455E3` 上期场外·日统计：report_date1.substring模板已渲染为2026年11月27日，但各业务仍显示暂无数据，未取得统计记录；真实空数据与加载缺口未独立区分。
+
+- `WF-00E0BABA7774014D` 瑞达优选配置混合C（027750）：连接或读取失败，未取得本轮产品正文，无法评估净值模块。
+
+- `WF-0427C1305253D80E` 广期所·碳酸锂：原只有行情表头，本轮期货/期权各6条行情，如lc2612最新价84300.00、lc2701为83340.00；仅证明采集时取得，未校验行情实时准确率。
+
+- `WF-0864D9E1DC461F9C` 汇安A50ETF（512150）：原空基本信息已填充，代码512150、成立日2018-12-21；最新净值1.6415、日期2026-11-26。
+
+- `WF-0DF5186E73A01A50` 国新国证基金首页：首页产品卡片及净值指标已填充，如000786七日年化1.105%、万份收益0.3183，日期2026-11-26。
+
+- `WF-136EAFFB847FD2E9` 中宏保险detail接口：两模式均为“查询缓存成功”且resData={}；原auto整页有uvlUnitPriceInfoList，本轮未取得。该项是源API缓存状态边界，不能认定HTML动态加载根因。
+
+- `WF-4E02CC7089A2C5AB` 贝莱德稳利63个月（029208）：原净值及概况占位已填充：2026-11-26单位/累计净值1.0014、日变动0.00%、成立日2026-09-23；部分绩效期段仍为空，未承诺全字段齐全。
+
+- `WF-62C31D104F52F030` 兴合安元债券C（026893）：浏览器返回域名解析错误文本，未取得产品正文，动态净值未能复核。
+
+- `WF-6656F21A756072E7` 睿远稳益增强30天债券C（018757）：净值日期2026-11-26、累计净值1.1527、成立日2023-09-19、状态暂停申购及历史净值表已出现。
+
+- `WF-70C980581280C350` 国融聚达63个月（029213）：风险等级变中低风险、费率栏为详见基金费率，但净值日期、单位/累计净值和涨跌仍为--，成立日为空。
+
+- `WF-744DC7B737F18293` 东方阿尔法聚利63个月（029544）：连接或读取失败，未取得本轮产品正文，无法评估净值模块。
+
+- `WF-7DC4D9FF5A23E244` 华泰保兴工程机械指数C（029450）：代码、经理等已显示，但最新净值日期、单位/累计净值、期间涨跌仍为--，成立日期为空；尚无源站有效值对照。
+
+- `WF-84826B7A831ED77F` 百嘉中债1—5年政金债指数C（026550）：顶部六列均已填充：2026-11-26、单位/累计净值1.0063、日涨跌-0.03%、成立日2026-08-19、中低风险；两模式一致。
+
+- `WF-C25BD68955E74566` 朱雀产业精选混合C（018406）：顶部净值0.9012、累计0.9012、类型混合型、风险R3、正常开放、更新日2026-11-26及历史净值行均已出现。
+
+- `WF-C4AB659D5D60CFE6` Solactive·TSE ETF清单：连接或读取失败，未取得本轮ETF清单，无法评估Time/iNav。
+
+- `WF-C83132062B079EA0` 惠升和利双鑫债券C（027951）：浏览器返回域名解析错误文本，未取得产品正文，动态净值未能复核。
+
+- `WF-CC22A871A0EB7E54` CDC第45周流感监测报告：连接或读取失败，未取得本轮正文，无法比较按月明细表。
+
+- `WF-D34874059789C258` 苏新中证800指数增强C（027779）：连接或读取失败，未取得本轮产品正文，无法评估净值模块。
+
+- `WF-DA2AB4CA9DC5CDE9` SPDR黄金ETF（港交所2840）：连接或读取失败，未取得本轮正文，无法评估AWAITING指标。
+
+- `WF-E3E8C61DF49088F1` 中海上证50（399001）：原占位字段已填充：中海上证50指数增强、日期2026-11-26、单位净值1.366元、累计净值1.650元；两模式均有。
+
+- `WF-EE31452007C2EA0F` 嘉合磐恒债券D（024482）：两模式仍同时含2026-11-26当前净值信息、2017-07-28净值1.1100及暂无相关数据；强制浏览器未消除新旧信息混合。
+
+
+
+</details>
+
+<details>
+
+<summary>实际请求参数示例（泰康027704）</summary>
+
+
+
+**auto / default**
+
+```json
+
+{
+  "url": "https://www.tkfunds.com.cn/products/zhishu/027704/summary/index.html"
+}
+
+```
+
+request_id：req_LmC5jUVR7UyvBehc
+
+**auto / blocks**
+
+```json
+
+{
+  "url": "https://www.tkfunds.com.cn/products/zhishu/027704/summary/index.html",
+  "main_only": true,
+  "blocks": [
+    "meta",
+    "body",
+    "tables",
+    "images",
+    "data",
+    "links"
+  ],
+  "max_chars": 100000
+}
+
+```
+
+request_id：req__cAkFgxoB8XR3jg3
+
+**browser / default**
+
+```json
+
+{
+  "url": "https://www.tkfunds.com.cn/products/zhishu/027704/summary/index.html",
+  "render": "browser"
+}
+
+```
+
+request_id：req_Vd1E8zF-JdfEceer、req_n8XUOXrDceZEfJp6
+
+**browser / blocks**
+
+```json
+
+{
+  "url": "https://www.tkfunds.com.cn/products/zhishu/027704/summary/index.html",
+  "main_only": true,
+  "blocks": [
+    "meta",
+    "body",
+    "tables",
+    "images",
+    "data",
+    "links"
+  ],
+  "max_chars": 100000,
+  "render": "browser"
+}
+
+```
+
+request_id：req_yT08dIRj54_k4gBN
+
+
+
+</details>
+
+### 证据
+
+问题样例及边界索引共33条。原auto测试和辅助browser补测各含整页/主体，共132组已保存结果；其中有访问受阻和错误文本，不能全部视为正文成功结果。
+
+证据包按auto/evidence/<用例编号>/<default或blocks>/及browser/evidence/<用例编号>/<default或blocks>/存放真实请求、原始响应、完整对照文本、分页、request_id和重试记录。另含历史来源与规则，历史文件只作结构和固定事实参考，不作当前动态数值基准。
+
+证据包仅在本地准备，尚未上传，当前没有在线附件下载地址。
+
+### 相关Issue
+
+相关历史问题：#42涉及auto下基金概览占位；#31的DNB项当时只记录元数据，未承诺数值表完整。#72针对已经取得页面中的整表抽取缺失，范围不同。
+
+<details>
+<summary>全部33例的四组请求追踪索引</summary>
+
+#### 1. WF-4019749E36833367：蜂巢丰嘉债券E（023612）
+
+URL：https://www.hexaamc.com/front/productDetail_100345_023612.jhtml
+
+**auto / default**：rendered_by=http；fetched_at=2026-11-27T02:07:37.448007Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_1zDd8KVihyBpMilw
+
+**auto / blocks**：rendered_by=http；fetched_at=2026-11-27T02:07:42.484089Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_SRUvk-G0z4wHHdu6
+
+**browser / default**：rendered_by=chromium；fetched_at=2026-11-27T05:02:11.154674Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_yNINADA0jLhmRKB4
+
+**browser / blocks**：rendered_by=chromium；fetched_at=2026-11-27T05:02:11.185772Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_0tXvX2vWff0OuerY
+
+#### 2. WF-52597A0F33FE5C49：太平聚宝3号
+
+URL：https://www.taipingfund.com.cn/productsZhuanhu/hunhe/142033/index.html
+
+**auto / default**：rendered_by=http；fetched_at=2026-11-27T02:29:15.503546Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_0lJqD1w0OJadUha2
+
+**auto / blocks**：rendered_by=http；fetched_at=2026-11-27T02:29:12.004030Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_2Ey6BQC7xzuAkJA5
+
+**browser / default**：rendered_by=chromium；fetched_at=2026-11-27T05:02:11.190766Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_1dYdnuvdrvYfwg0p
+
+**browser / blocks**：rendered_by=chromium；fetched_at=2026-11-27T05:02:14.758053Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_8rAaQr1DtSlLLSd7
+
+#### 3. WF-884180EFA4DFE2A1：新浪·汇添富上证综合ETF（510980）
+
+URL：http://money.finance.sina.com.cn/fund/go.php/vAkFundInfo_JJGKXX/q/5695076.phtml
+
+**auto / default**：rendered_by=http；fetched_at=2026-11-27T02:31:20.240876Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_OFPFk7FH4J0p5dvC
+
+**auto / blocks**：rendered_by=http；fetched_at=2026-11-27T02:31:25.181965Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_a1QiQgO-R5sRVwKA
+
+**browser / default**：rendered_by=chromium；fetched_at=2026-11-27T05:02:20.608795Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_dNU7at9vAcASp636
+
+**browser / blocks**：rendered_by=chromium；fetched_at=2026-11-27T05:02:24.742370Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_TDpctt1mthH4ykhh
+
+#### 4. WF-89D8664EA098E602：新浪·思特威高管李冰晶
+
+URL：https://vip.stock.finance.sina.com.cn/corp/view/vCI_CorpManagerInfo.php?stockid=688213&Pcode=30713715&Name=李冰晶
+
+**auto / default**：rendered_by=http；fetched_at=2026-11-27T02:31:22.353609Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_YegAtISxESRA2tW0
+
+**auto / blocks**：rendered_by=http；fetched_at=2026-11-27T02:31:27.311724Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_G4YmNDz6NMwrhcZO
+
+**browser / default**：rendered_by=chromium；fetched_at=2026-11-27T05:02:15.289279Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_1QhIIwqr-UlzWdaY
+
+**browser / blocks**：rendered_by=chromium；fetched_at=2026-11-27T05:02:19.195847Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_NhdVNa2r7_DGcUU4
+
+#### 5. WF-8E37B898CB0086C2：中航能源REIT（508096）
+
+URL：https://www.avicfund.cn/front/productDetail_100020_508096.jhtml
+
+**auto / default**：rendered_by=http；fetched_at=2026-11-27T02:10:51.179745Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_ubieNhgKL1s57XWL
+
+**auto / blocks**：rendered_by=http；fetched_at=2026-11-27T02:10:47.761892Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_u44HB1Il14KRoeDi
+
+**browser / default**：rendered_by=chromium；fetched_at=2026-11-27T05:02:30.647948Z；保存2页；请求2次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_SVVrNzWqdZ9W88Kc、req_vOay-WtEdmC52r2N
+
+**browser / blocks**：rendered_by=chromium；fetched_at=2026-11-27T05:02:32.315655Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_AqHrDElF3Fe5kJn9
+
+#### 6. WF-8FEC5C480BD2FB21：泰康基金（027704）
+
+URL：https://www.tkfunds.com.cn/products/zhishu/027704/summary/index.html
+
+**auto / default**：rendered_by=http；fetched_at=2026-11-27T02:11:18.931138Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_LmC5jUVR7UyvBehc
+
+**auto / blocks**：rendered_by=http；fetched_at=2026-11-27T02:11:16.379223Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req__cAkFgxoB8XR3jg3
+
+**browser / default**：rendered_by=chromium；fetched_at=2026-11-27T05:02:30.886334Z；保存2页；请求2次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_Vd1E8zF-JdfEceer、req_n8XUOXrDceZEfJp6
+
+**browser / blocks**：rendered_by=chromium；fetched_at=2026-11-27T05:02:32.691924Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_yT08dIRj54_k4gBN
+
+#### 7. WF-9681D019517E433A：鑫元安睿定期开放（007761）
+
+URL：http://www.xyamc.com/products/zhaiquan/007761/index.html
+
+**auto / default**：rendered_by=http；fetched_at=2026-11-27T02:13:01.306229Z；保存2页；请求2次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_Ja8l1N1VXbfCiiVj、req_7ZafSTOtu1USaTWe
+
+**auto / blocks**：rendered_by=http；fetched_at=2026-11-27T02:12:58.236533Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_M1AbZRwZXjU89hVk
+
+**browser / default**：rendered_by=chromium；fetched_at=2026-11-27T05:06:13.737008Z；保存1页；请求3次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_L9w48vPCCosWDJ7e
+
+**browser / blocks**：rendered_by=chromium；fetched_at=2026-11-27T05:06:36.078409Z；保存1页；请求3次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_f2XfBX0ppIActL89
+
+#### 8. WF-9F8F7A2C45E595DF：湖北省财政厅征集详情
+
+URL：https://czt.hubei.gov.cn/hdjl/dczj/yjzj.shtml?collectionId=3709&siteId=52&status=1
+
+**auto / default**：rendered_by=http；fetched_at=2026-11-27T02:48:20.839855Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_-cNas-d5xJzOFLvn
+
+**auto / blocks**：rendered_by=http；fetched_at=2026-11-27T02:48:21.418877Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_5l_17kNj8fOkNzrV
+
+**browser / default**：rendered_by=chromium；fetched_at=2026-11-27T05:02:39.856027Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_CwG8DDTSaVWL8sF1
+
+**browser / blocks**：rendered_by=chromium；fetched_at=2026-11-27T05:06:40.359623Z；保存1页；请求2次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_JFrINmrAiSdYtsUd
+
+#### 9. WF-ADCDEF81E12161F7：嘉实养老产品详情（product_id=983）
+
+URL：http://www.jsfund.cn/main/pensions/detail.shtml?product_id=983&datano=1&datacode=07Ca01
+
+**auto / default**：rendered_by=http；fetched_at=2026-11-27T02:14:13.554060Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_sREpNt1BGYs2NHE0
+
+**auto / blocks**：rendered_by=http；fetched_at=2026-11-27T02:14:17.772912Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_oVrFBDV3XqHzmeT2
+
+**browser / default**：rendered_by=chromium；fetched_at=2026-11-27T05:03:01.572174Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_d4111zI0VhyBt7zg
+
+**browser / blocks**：rendered_by=chromium；fetched_at=2026-11-27T05:03:06.287725Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_V1V2wPUYHydHwgpy
+
+#### 10. WF-BCBE0FB9571FB4A5：易方达基金产品列表
+
+URL：https://www.efunds.com.cn/lm/jjcp/
+
+**auto / default**：rendered_by=http；fetched_at=2026-11-27T02:15:31.664165Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_rbhlbBLQGKFeWalH
+
+**auto / blocks**：rendered_by=http；fetched_at=2026-11-27T02:15:32.211427Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_31FE8zG_1P7tywmZ
+
+**browser / default**：rendered_by=chromium；fetched_at=2026-11-27T05:02:57.850114Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_Ahbvjwy0_S4QxP-5
+
+**browser / blocks**：rendered_by=chromium；fetched_at=2026-11-27T05:03:02.741426Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_i6iYzB5ZSuCV6RSw
+
+#### 11. WF-C0004：荷兰央行DNB银行业数据
+
+URL：https://www.dnb.nl/en/statistics/data-search/#/details/structural-indicators-of-the-dutch-banking-sector-according-to-number-and-balance-sheet-total/dataset/ac384edd-e9d7-4e98-9b2d-761ba9ff18b7/resource/4babde76-7437-484e-9f85-293a9573040f
+
+**auto / default**：rendered_by=chromium；fetched_at=2026-11-27T02:16:01.248434Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_zt2mT0lyG6-16EZg
+
+**auto / blocks**：rendered_by=chromium；fetched_at=2026-11-27T02:16:07.600630Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_bXF5NoBh4N6oM4te
+
+**browser / default**：rendered_by=None；fetched_at=None；保存1页；请求3次（含分页/重试）；业务错误，未取得正文。
+
+request_id：req_p8JSPH4Bt7YHcunz
+
+**browser / blocks**：rendered_by=None；fetched_at=None；保存1页；请求3次（含分页/重试）；业务错误，未取得正文。
+
+request_id：req_vr-UrGeP19k2CtYF
+
+#### 12. WF-F66A6135AC5FEB62：内蒙古交通运输厅征求意见详情
+
+URL：https://jtyst.nmg.gov.cn/hdjl/yjzj/yjzj_nr/index.html?siteid=90&id=3441&status=1
+
+**auto / default**：rendered_by=http；fetched_at=2026-11-27T02:48:17.935924Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_0dYwHyZDCSfVqy_i
+
+**auto / blocks**：rendered_by=http；fetched_at=2026-11-27T02:48:22.450121Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_OZ7N2gxM5DcMHI6l
+
+**browser / default**：rendered_by=chromium；fetched_at=2026-11-27T05:03:14.110548Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_vytanvCXgUU3n1EC
+
+**browser / blocks**：rendered_by=chromium；fetched_at=2026-11-27T05:03:16.686860Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_Ma3UVva-MuG3vmZ3
+
+#### 13. WF-F987B99F7CD455E3：上期场外·日统计
+
+URL：https://otc.shfe.com.cn/statements/daystatements/
+
+**auto / default**：rendered_by=http；fetched_at=2026-11-27T02:20:19.665948Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_m6p4mDxwGMmDPhoo
+
+**auto / blocks**：rendered_by=http；fetched_at=2026-11-27T02:20:15.987966Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_rgp4kyBYmOQgo7uv
+
+**browser / default**：rendered_by=chromium；fetched_at=2026-11-27T05:03:25.295067Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_Ncn4jm9ORapWRtF1
+
+**browser / blocks**：rendered_by=chromium；fetched_at=2026-11-27T05:03:25.032431Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_SvdPjxAWrvZk2zNm
+
+#### 14. WF-00E0BABA7774014D：瑞达优选配置混合C（027750）
+
+URL：https://www.ruidaamc.com/products/hunhe/027750/index.html
+
+**auto / default**：rendered_by=http；fetched_at=2026-11-27T02:01:20.851498Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_DJ4umkBizKGDfl7J
+
+**auto / blocks**：rendered_by=http；fetched_at=2026-11-27T02:03:19.822742Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_1XP8MHUl8wUMom-j
+
+**browser / default**：rendered_by=None；fetched_at=None；保存1页；请求3次（含分页/重试）；业务错误，未取得正文。
+
+request_id：req_j3BjDP4FwpD0Thw0
+
+**browser / blocks**：rendered_by=None；fetched_at=None；保存1页；请求3次（含分页/重试）；业务错误，未取得正文。
+
+request_id：req_8CI1tVWChUHp9I9e
+
+#### 15. WF-0427C1305253D80E：广期所·碳酸锂
+
+URL：http://www.gfex.com.cn/gfex/tsl/sspz.shtml
+
+**auto / default**：rendered_by=http；fetched_at=2026-11-27T02:03:20.545042Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_CKTT_xVU-cRYs2PA
+
+**auto / blocks**：rendered_by=http；fetched_at=2026-11-27T02:03:24.877440Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_DBWsHZm80ggheWBl
+
+**browser / default**：rendered_by=chromium；fetched_at=2026-11-27T05:03:33.351890Z；保存2页；请求2次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_xDoqznO-HIflXvsU、req_dETWRNxkXgZOqDPd
+
+**browser / blocks**：rendered_by=chromium；fetched_at=2026-11-27T05:03:37.364244Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_9tr-4NfTCLLQ-nmz
+
+#### 16. WF-0864D9E1DC461F9C：汇安A50ETF（512150）
+
+URL：http://www.huianfund.cn/fund/zhishu/512150/index.html
+
+**auto / default**：rendered_by=http；fetched_at=2026-11-27T02:03:25.522534Z；保存4页；请求4次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_AZhCjBX8YBTOj1SX、req_qnWnY_hfo845xzN9、req_3fqvwSDjIlQMxTxH、req_CBTx9SqjdFOZwX5G
+
+**auto / blocks**：rendered_by=http；fetched_at=2026-11-27T02:03:30.843755Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_qqGAs3e_3KQhmtf0
+
+**browser / default**：rendered_by=chromium；fetched_at=2026-11-27T05:03:33.188786Z；保存5页；请求5次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_wm0GeufyXdyJGtDf、req_0xsexcax33wdG00U、req_S_kJSi-BrshXgOnh、req_vi02_vj2Wv_a3z35、req_zd0PvpLx3Q-OwESv
+
+**browser / blocks**：rendered_by=chromium；fetched_at=2026-11-27T05:03:41.641606Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_g5l6MDnM8XAd9GOi
+
+#### 17. WF-0DF5186E73A01A50：国新国证基金首页
+
+URL：https://www.crsfund.com.cn/index/index.shtml
+
+**auto / default**：rendered_by=http；fetched_at=2026-11-27T02:03:33.055174Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_UBrdAEPp_uYFLtrY
+
+**auto / blocks**：rendered_by=http；fetched_at=2026-11-27T02:03:33.389298Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_IOn7Rw0y1_Y4nu2E
+
+**browser / default**：rendered_by=chromium；fetched_at=2026-11-27T05:03:50.535111Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_8WmP6zSTxL7Ug2pC
+
+**browser / blocks**：rendered_by=chromium；fetched_at=2026-11-27T05:04:01.597832Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_sEjWgA-SIjYcVCOU
+
+#### 18. WF-136EAFFB847FD2E9：中宏保险detail接口
+
+URL：https://www.manulife-sinochem.com/h5/api/plan/detail
+
+**auto / default**：rendered_by=http；fetched_at=2026-11-27T02:24:35.929471Z；保存3页；请求3次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_ImTuu4nICiUQRMaQ、req_vRC4KB9ksH6e8kD-、req_7RryGt4fHNDp-Za-
+
+**auto / blocks**：rendered_by=http；fetched_at=2026-11-27T02:24:36.347575Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_9x51Ah5_NTytZgO-
+
+**browser / default**：rendered_by=chromium；fetched_at=2026-11-27T05:03:56.848654Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_BDZSdLPi7OdnOp6T
+
+**browser / blocks**：rendered_by=chromium；fetched_at=2026-11-27T05:04:03.212495Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_2bWUxGexqcsnliCl
+
+#### 19. WF-4E02CC7089A2C5AB：贝莱德稳利63个月（029208）
+
+URL：https://www.blackrock.com.cn/products/zhaiquan/029208/index.html
+
+**auto / default**：rendered_by=http；fetched_at=2026-11-27T02:08:06.361176Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_AonIIqj0rKl1tasc
+
+**auto / blocks**：rendered_by=http；fetched_at=2026-11-27T02:08:06.585913Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_81PoEQKE5onmreQZ
+
+**browser / default**：rendered_by=chromium；fetched_at=2026-11-27T05:04:09.849475Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_gaXb8JTxAOsfnSZ-
+
+**browser / blocks**：rendered_by=chromium；fetched_at=2026-11-27T05:04:20.403039Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_7qa3i_tZpSkJ8AYz
+
+#### 20. WF-62C31D104F52F030：兴合安元债券C（026893）
+
+URL：http://www.xhfund.com/products/zhaiquan/026893/index.html
+
+**auto / default**：rendered_by=http；fetched_at=2026-11-27T02:08:59.433982Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_dsy5Dv4pbcQuUWY6
+
+**auto / blocks**：rendered_by=http；fetched_at=2026-11-27T02:08:55.720240Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_UbWAmRPhQcYzMIr6
+
+**browser / default**：rendered_by=chromium；fetched_at=2026-11-27T05:07:18.206807Z；保存1页；请求3次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_ddLxmb9BPCb83orC
+
+**browser / blocks**：rendered_by=chromium；fetched_at=2026-11-27T05:07:40.501401Z；保存1页；请求3次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_bm9_Ey9LVhLvmiDV
+
+#### 21. WF-6656F21A756072E7：睿远稳益增强30天债券C（018757）
+
+URL：https://www.foresightfund.com/funds/zhaiquan/018757/index.html
+
+**auto / default**：rendered_by=http；fetched_at=2026-11-27T02:09:00.396256Z；保存3页；请求3次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_jhLTkcP80o_ehPNo、req_34RoLQnnk1DlExhg、req_U_xWvEEzxIY0VPcZ
+
+**auto / blocks**：rendered_by=http；fetched_at=2026-11-27T02:09:01.200014Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_YGiafQzp_PExCSDp
+
+**browser / default**：rendered_by=chromium；fetched_at=2026-11-27T05:04:33.003963Z；保存3页；请求3次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_HR-8hHakDxH37BaA、req_ndo1uYwbERrczpyG、req_DwAhQZ1-iII1EqEZ
+
+**browser / blocks**：rendered_by=chromium；fetched_at=2026-11-27T05:04:34.600613Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_AaCJ4Bu0kEF3dQYL
+
+#### 22. WF-70C980581280C350：国融聚达63个月（029213）
+
+URL：http://www.gowinamc.com/product/zhaiquan/029213/index.html
+
+**auto / default**：rendered_by=http；fetched_at=2026-11-27T02:10:03.842798Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_DZnQSZduG5DYPBiB
+
+**auto / blocks**：rendered_by=http；fetched_at=2026-11-27T02:10:08.182965Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_aqjx2t9zwmTKEb4p
+
+**browser / default**：rendered_by=chromium；fetched_at=2026-11-27T05:04:29.680288Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_0jzRFce40QcO85G9
+
+**browser / blocks**：rendered_by=chromium；fetched_at=2026-11-27T05:04:39.820972Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_8m3QB4yLMRM6_8tY
+
+#### 23. WF-744DC7B737F18293：东方阿尔法聚利63个月（029544）
+
+URL：https://www.dfa66.com/dfaets/product/zhaiquan/029544/index.html
+
+**auto / default**：rendered_by=http；fetched_at=2026-11-27T02:10:15.227364Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_ZBJ1K0ONeN9NuJOT
+
+**auto / blocks**：rendered_by=http；fetched_at=2026-11-27T02:10:15.527697Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_j2rRTpPJoQD9ld-q
+
+**browser / default**：rendered_by=None；fetched_at=None；保存1页；请求3次（含分页/重试）；业务错误，未取得正文。
+
+request_id：req_DhLq8n1bttEqfZ48
+
+**browser / blocks**：rendered_by=None；fetched_at=None；保存1页；请求3次（含分页/重试）；业务错误，未取得正文。
+
+request_id：req_kl0PvAUDw8Tfcm9E
+
+#### 24. WF-7DC4D9FF5A23E244：华泰保兴工程机械指数C（029450）
+
+URL：https://www.ehuataifund.com/products/zhishu/029450/index.html
+
+**auto / default**：rendered_by=http；fetched_at=2026-11-27T02:10:23.539255Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_W92tnW7C6s1jtj39
+
+**auto / blocks**：rendered_by=http；fetched_at=2026-11-27T02:10:24.033479Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_MZ-MYGzf7BsW3u7Y
+
+**browser / default**：rendered_by=chromium；fetched_at=2026-11-27T05:04:47.945175Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_BALGs3uQW0Fh1qBR
+
+**browser / blocks**：rendered_by=chromium；fetched_at=2026-11-27T05:04:50.285369Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_jJYJv1RorQNJJspU
+
+#### 25. WF-84826B7A831ED77F：百嘉中债1—5年政金债指数C（026550）
+
+URL：http://www.baijiafunds.com.cn/products/zhishu/026550/index.html
+
+**auto / default**：rendered_by=http；fetched_at=2026-11-27T02:10:43.719734Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_Jq3mSii3lmD6ae9e
+
+**auto / blocks**：rendered_by=http；fetched_at=2026-11-27T02:10:43.970138Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_W9LPWRAfEWrE_rAL
+
+**browser / default**：rendered_by=chromium；fetched_at=2026-11-27T05:04:56.190454Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_T_K3Y2yXYEXUBgNR
+
+**browser / blocks**：rendered_by=chromium；fetched_at=2026-11-27T05:05:01.843221Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_Eplj8VWeLOZ6EAv6
+
+#### 26. WF-C25BD68955E74566：朱雀产业精选混合C（018406）
+
+URL：https://www.rosefinchfund.com/products/hunhe/018406/index.html
+
+**auto / default**：rendered_by=http；fetched_at=2026-11-27T02:16:12.366836Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_VLJ8giyjc0P2Hr-h
+
+**auto / blocks**：rendered_by=http；fetched_at=2026-11-27T02:16:16.530870Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_MvaVl9nQcCmI_65H
+
+**browser / default**：rendered_by=chromium；fetched_at=2026-11-27T05:04:57.823186Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_SIWWavQ2_t1XZN5J
+
+**browser / blocks**：rendered_by=chromium；fetched_at=2026-11-27T05:05:01.332918Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_mgckv5XIbqCFX5-s
+
+#### 27. WF-C4AB659D5D60CFE6：Solactive·TSE ETF清单
+
+URL：https://www.solactive.com/tse-pcf/?language=jp
+
+**auto / default**：rendered_by=http；fetched_at=2026-11-27T02:32:17.724095Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_FgERQYySraPvq0yX
+
+**auto / blocks**：rendered_by=http；fetched_at=2026-11-27T02:32:18.301065Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_hmAT4L06Q6eDs1C-
+
+**browser / default**：rendered_by=None；fetched_at=None；保存1页；请求3次（含分页/重试）；业务错误，未取得正文。
+
+request_id：req_FWEupXR1TItuv3qq
+
+**browser / blocks**：rendered_by=None；fetched_at=None；保存1页；请求3次（含分页/重试）；业务错误，未取得正文。
+
+request_id：req_YIAzetJh4nhET6AL
+
+#### 28. WF-C83132062B079EA0：惠升和利双鑫债券C（027951）
+
+URL：http://www.risingamc.com/products/zhaiquan/027951/index.html
+
+**auto / default**：rendered_by=http；fetched_at=2026-11-27T02:16:27.920705Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_WFJrqXUjM3vJQJiQ
+
+**auto / blocks**：rendered_by=http；fetched_at=2026-11-27T02:16:28.202377Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_t8TW4-OkASpJMg8V
+
+**browser / default**：rendered_by=chromium；fetched_at=2026-11-27T05:08:48.823201Z；保存1页；请求3次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_3GHmTF4a0yfJQaFP
+
+**browser / blocks**：rendered_by=chromium；fetched_at=2026-11-27T05:09:11.026128Z；保存1页；请求3次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_5lAhDd6MQEweo9Qc
+
+#### 29. WF-CC22A871A0EB7E54：CDC第45周流感监测报告
+
+URL：https://www.cdc.gov/fluview/surveillance/2026-week-45.html?123
+
+**auto / default**：rendered_by=chromium；fetched_at=2026-11-27T02:16:56.862747Z；保存3页；请求3次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_4xZgtrnHqrGkcDah、req_32V4Hd_WrhPzXjGD、req_MGs5LtHaoROIOx_C
+
+**auto / blocks**：rendered_by=chromium；fetched_at=2026-11-27T02:17:20.229014Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_H4voIMqtwQ4XkCLm
+
+**browser / default**：rendered_by=None；fetched_at=None；保存1页；请求3次（含分页/重试）；业务错误，未取得正文。
+
+request_id：req_-KOQ_SAUEDgA3zn0
+
+**browser / blocks**：rendered_by=None；fetched_at=None；保存1页；请求3次（含分页/重试）；业务错误，未取得正文。
+
+request_id：req_OPOLVcS5EqoNY_vk
+
+#### 30. WF-D34874059789C258：苏新中证800指数增强C（027779）
+
+URL：https://www.susingfund.com/products/zhishu/027779/index.html
+
+**auto / default**：rendered_by=http；fetched_at=2026-11-27T02:17:26.936423Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_LyHe-WZhBinUKx0Z
+
+**auto / blocks**：rendered_by=http；fetched_at=2026-11-27T02:17:27.220158Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_H78MeoQ03d27rW5t
+
+**browser / default**：rendered_by=None；fetched_at=None；保存1页；请求3次（含分页/重试）；业务错误，未取得正文。
+
+request_id：req_bLvZxaiwwCjK12XO
+
+**browser / blocks**：rendered_by=None；fetched_at=None；保存1页；请求3次（含分页/重试）；业务错误，未取得正文。
+
+request_id：req_lU3sXYhNNcsY3pRC
+
+#### 31. WF-DA2AB4CA9DC5CDE9：SPDR黄金ETF（港交所2840）
+
+URL：https://www.spdrgoldshares.com/cn/hong-kong/2840/
+
+**auto / default**：rendered_by=http；fetched_at=2026-11-27T02:17:28.529457Z；保存2页；请求2次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_O2hz1DJCWnvpaJ4l、req_u_NW0t16chlgSm0f
+
+**auto / blocks**：rendered_by=http；fetched_at=2026-11-27T02:17:29.305969Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_KEEGnm-3u-Ub9D-2
+
+**browser / default**：rendered_by=None；fetched_at=None；保存1页；请求3次（含分页/重试）；业务错误，未取得正文。
+
+request_id：req_PYFy0iBHKEtkx_PU
+
+**browser / blocks**：rendered_by=None；fetched_at=None；保存1页；请求3次（含分页/重试）；业务错误，未取得正文。
+
+request_id：req_qJH3-Nc6EuwvPh3R
+
+#### 32. WF-E3E8C61DF49088F1：中海上证50（399001）
+
+URL：https://www.zhfund.com/products/zhishu/399001/summary/index.html
+
+**auto / default**：rendered_by=http；fetched_at=2026-11-27T02:17:51.183242Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_XiCM68XnCKEjBQIR
+
+**auto / blocks**：rendered_by=http；fetched_at=2026-11-27T02:17:51.715559Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_a9KAxeZ2hIxbWDTS
+
+**browser / default**：rendered_by=chromium；fetched_at=2026-11-27T05:05:28.068599Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req__LmgrSrQy1GHH1wA
+
+**browser / blocks**：rendered_by=chromium；fetched_at=2026-11-27T05:05:35.505255Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_3ave1vWH3SPef7Mp
+
+#### 33. WF-EE31452007C2EA0F：嘉合磐恒债券D（024482）
+
+URL：https://www.haoamc.com/pc/product/detail/024482
+
+**auto / default**：rendered_by=http；fetched_at=2026-11-27T02:18:11.760187Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_kumDlsNiZMWB00xo
+
+**auto / blocks**：rendered_by=http；fetched_at=2026-11-27T02:18:16.016069Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_5yEnEd0T3NvMC3x6
+
+**browser / default**：rendered_by=chromium；fetched_at=2026-11-27T05:05:39.342430Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_iupZ9nZhHdcC8TWz
+
+**browser / blocks**：rendered_by=chromium；fetched_at=2026-11-27T05:05:39.041225Z；保存1页；请求1次（含分页/重试）；已保存响应；内容质量见该样例说明。
+
+request_id：req_ayncFZhVV9CoHKtd
+
+</details>
+
+
+
+已按通用方案改（PR #80，owner 决定 #30），不针对哪个站，也不靠「--」「Loading」这类字样判断。
+
+**新定义**：直取成不成，按拿到的是什么来定，不看里面写了什么。
+- **文件和数据**（PDF、JSON、纯文本、XML……）：直取到就是完整的。
+- **网页**（HTML）：网页是要在浏览器里运行的程序，净值、行情、列表常靠脚本补全。所以 `render=auto` 拿到网页后，一律再用浏览器打开一遍，用浏览器那份（`rendered_by: chromium`），调用方不用再自己带 `render=browser`。
+- 浏览器出错、被拦或太忙时，给直取的原稿，`notes` 写明「没有执行网页脚本」。
+
+**依据**：本机对 33 个样例比了直取和浏览器两次读到的内容。28 页浏览器明显多（多出 8–147 个数字或日期）。从直取的 HTML 里认「要脚本」的结构信号，只在上期所 1 页上有；按「--」占位来认只能认出 17 页，还分不清是没填还是本来就写着「--」。所以不按页面上的字判断。
+
+**复测**（本机）：
+- 泰康 027704：有净值日期和净值。
+- 嘉实养老：登记号 99PF20150211。
+- 广期所碳酸锂：有 lc26 合约行情。
+- 易方达产品列表：有 110002 等基金行。
+
+以上都是浏览器读到的。request_id:泰康 `req_lEioelOu9TZMIPaq`、嘉实 `req_kPwjvMhdnvhZzJGO`(只要主体)、广期所 `req_K_KXhkyffog4ve8x`、易方达 `req_mbLWGuWNVPnImjb2`。
+
+**代价**：读网页每次多一次浏览器渲染，实测 3–8 秒。资源不够时，运营可以设 `PLATCAP_WEB_RENDER_PAGES=false` 退回旧做法。
+
+
+
+
+
+针对此前修复方案中“读网页每次多一次浏览器渲染，实测增加 3–8 秒”的问题，我做了三项优化及测试，评估能否降低这部分开销。
+
+先对[万得首页](https://www.wind.com.cn)连续请求 10 次，通过阶段日志定位耗时；再选取涵盖静态文章、动态数据、JSON 和 PDF 的 20 个 URL 进行对照测试，每个阶段各测 3 次。
+
+三项优化及结果如下：
+
+1. **网络空闲检测的等待上限从 3 秒缩短为 500ms。**
+
+   初步测试中，网络空闲检测连续 10 次都耗尽约 3 秒的等待上限。调整后，该环节耗时约为 **500ms，减少约 2.5 秒**。
+
+   网络空闲仅作为辅助信号，继续结合 DOM 和关键资源状态判断页面是否就绪。这一收益针对检测超时场景，不代表所有网页都固定节省 2.5 秒。
+
+2. **网络空闲检测与 DOM 就绪检测并行执行。**
+
+   原来先等待网络检测结束，再观察 DOM；改为页面出现正文后，同时启动两项检测，避免串行等待。
+
+   按网络检测最多 500ms、DOM 单轮检测最多 1.5 秒计算，单轮等待上限由串行约 **2 秒缩短至 1.5 秒**。这是机制上的收益，尚未单独测得该项的端到端提速百分比。
+
+3. **提供可选的轻量资源加载。**
+
+   不加载图片、字体和音视频，保留 HTML、CSS、JavaScript 及 XHR/fetch 数据请求，减少非正文资源的加载开销。
+
+   在前两项优化已启用的基础上，对同一组用例比较完整加载和轻量加载。其中 16 个 HTML 用例，按“每个 URL 三次耗时的中位数，再等权取平均”统计：
+
+   | 配置 | 耗时 |
+   |---|---:|
+   | 完整资源加载 | 4.104 秒 |
+   | 轻量资源加载 | 3.865 秒 |
+
+   这一口径下耗时降低 **5.83%**，共拦截 956 次图片、51 次字体、3 次媒体请求。轻量资源加载保留为可选配置，按需开启。
+
+最终 20 个用例、三个阶段共 **180 组关键内容检查全部通过**。这些结果验证了浏览器路径内部的优化效果，不代表恢复 HTTP 优先后的提速比例，也不保证所有动态模块均完整。
+
+从已有阶段日志看，**原 HTTP 直取路径获取网页正文通常只需几百毫秒**，具体耗时随页面而异。上述优化虽然减少了浏览器内部等待和资源请求，但仍需承担额外导航、脚本执行及动态内容加载的成本。**本次 16 个 HTML 用例在完整资源加载下耗时为 4.104 秒，开启轻量加载后为 3.865 秒**，均按各 URL 三次中位数再取平均统计。这说明优化后仍有明显的浏览器处理成本，无法消除“所有网页再渲染一次”带来的开销。
+
+**因此，建议回退本次“HTTP 获取到 HTML 后，一律再用浏览器打开”的实现，恢复修改前的 HTTP 优先方案。**
+
+原方案是：默认 `render="auto"`，先通过 HTTP 获取并抽取内容，结果可用就直接返回；空壳、正文过少或受阻等情况按原有逻辑进入浏览器，也保留显式指定 `render="browser"` 的能力。
+
+同时，对于 HTTP 返回的网页，通过现有 `rendered_by="http"` 和 `notes` 明确说明：
+
+> 当前内容通过 HTTP 直接获取，未执行网页脚本，动态内容可能缺失。如发现所需内容缺失，建议使用 `render="browser"` 重新获取。
+
+**上述三项优化建议继续保留，用于改善原有浏览器请求路径。** 以下是技术实现，供参考。
+
+---
+
+**1. 缩短网络空闲检测上限**
+
+在 `services/web/src/platcap_web/browser.py` 中，将网络空闲检测的默认超时设置为：
+
+```python
+SETTLE_NETWORK_IDLE_S = 0.5
+```
+
+调用 `page.wait_for_load_state("networkidle", timeout=500)`，同时受本次就绪检测剩余预算约束。
+
+这里调整的是**等待网络空闲的超时上限**，并非固定睡眠 500ms。超时只结束该项检测，不让整次抓取失败；随后仍由 DOM 和关键资源状态决定是否继续等待。
+
+**2. 并行执行网络与 DOM 检测**
+
+页面出现正文后，使用 `asyncio.TaskGroup` 同时启动网络检测和 DOM 检测，并共用总截止时间：
+
+```python
+async with asyncio.TaskGroup() as group:
+    group.create_task(network_check())
+    dom_task = group.create_task(dom_check())
+```
+
+具体控制方式：
+
+- 网络检测上限 500ms；DOM 每 200ms 采样一次，连续稳定 400ms，单轮最多观察 1.5 秒。
+- DOM 指纹包含可见文本内容、节点数量和链接等结构信息，能够发现“字数相同但数值已更新”的变化。
+- DOM 检测持续观察到网络检测结束，避免 DOM 先稳定、随后页面更新却直接返回旧内容。
+- 跟踪主页面的文档、脚本、样式及 XHR/fetch 在途请求。关键请求尚未结束时，在原有 8 秒总预算内继续观察。
+- 总预算耗尽时返回当前内容，并在 `notes` 中说明就绪检测达到等待上限。任务取消或异常时，同时回收两个检测任务。
+
+**3. 可选轻量资源加载**
+
+通过现有配置项开启：
+
+```env
+PLATCAP_BROWSER_LIGHT_RESOURCES=true
+```
+
+在浏览器页面创建后注册请求路由，根据 Playwright 的 `resource_type` 过滤资源：
+
+```python
+if route.request.resource_type in {"image", "font", "media"}:
+    await route.abort()
+else:
+    await route.fallback()
+```
+
+实现时保留以下行为：
+
+- 文档、CSS、JavaScript、XHR/fetch 正常加载，沿用原有代理和安全限制。
+- 默认关闭；关闭时不注册过滤路由，避免给普通请求增加拦截处理。
+- 记录拦截的图片、字体、媒体请求数，方便核对实际收益。
+- 轻量与完整加载结果使用不同缓存键，避免相互复用。
+- 轻量模式的返回说明中提示未加载这些资源，因为部分页面可能依赖它们的加载事件补充内容。
+
+
+
+
+
+
+@sxzxwxf 谢谢你做的三项优化和测量。owner 12-09 看过后定了(决定 #32):
+
+**维持决定 #30,不退回直取优先。**
+- 原因：这个 issue 里你测的 33 页，有 28 页是浏览器读到的明显更多。退回直取优先，等于默认给出不全的数据。
+- 调用方的模型多半看不出缺了什么：净值、列表是空的或占位值时，文字看起来照样完整。所以很难指望它自己判断要带 `render=browser` 重读。notes 里写一句「可能缺动态内容」,每个直取的网页都会带上，模型分不出哪页真的缺了。
+
+**速度问题在浏览器这一步里压。** 你的 PR #84 已经由我们接手评审、修改并合入:
+- 网络空闲最多等 0.5 秒，和页面结构稳定同时等;
+- 已经发出的脚本、数据请求要等它回来。发出超过 4 秒还没回的长轮询、心跳不算，因为请求在途而多等的时间最多 3 秒;
+- 去掉了取 HTML 前固定的 0.5 秒;
+- 各阶段耗时记进日志。
+
+轻量加载保留为可选、默认关：实测只快约 6%,却改变所有网页的加载方式，还会关掉浏览器缓存。
+
+这个 issue 的原问题(动态内容没取全)已由 #80 处理，提速由 #84 合入，先关闭。有新的例子欢迎再开。
